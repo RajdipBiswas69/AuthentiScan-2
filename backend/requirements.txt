@@ -1,0 +1,16 @@
+# BitMind migration: this backend no longer loads any local ML models
+# (no torch/transformers/timm/opencv-cv-ensemble) — detection happens via
+# the BitMind API (services/bitmind_service.py). This keeps the process
+# lightweight enough to run comfortably on small Render/Heroku-style
+# instances that were previously crashing on memory.
+#
+# The old heavy requirements list is preserved at
+# requirements-legacy-local-models.txt.bak for reference / if you ever
+# want to reintroduce a local model as a second DetectionProvider.
+
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12  # required by FastAPI for UploadFile / form-data parsing
+pydantic>=2.7.0
+httpx>=0.27.0             # BitMind API client (services/bitmind_service.py)
+python-dotenv>=1.0.1      # loads backend/.env in local dev

@@ -1,0 +1,140 @@
+# config/models.yaml
+# -------------------
+# Single source of truth for every model in the image-detection ensemble.
+# Replaces the hardcoded IMAGE_MODEL_WEIGHTS dict from earlier passes —
+# per the audit report (Section 9 / High Priority #6), weight/threshold/
+# task_type/enabled now live in one config file instead of scattered
+# constants, and can be changed without touching detector code.
+#
+# task_type is the single most important field added in this pass:
+#   ai_generated - trained/verified to detect wholly-synthetic images
+#                   (GAN/diffusion output), NOT face-swap manipulation
+#   deepfake     - trained/verified (or strongly implied) to detect
+#                   face-swap / face-manipulation artifacts
+#   general      - model card doesn't specify clearly enough to assign
+#                   confidently to either bucket (see the audit report's
+#                   per-model table — three of the original six models
+#                   fall here). Contributes to BOTH task scores, but at
+#                   reduced weight, since it's uncertain which question
+#                   it's actually answering.
+#   three_way    - natively outputs Artificial/Deepfake/Real as 3
+#                   distinct classes; feeds both task scores directly
+#                   without needing the "general" hedge.
+#
+# See detectors/image_detector.py's `_load_registry()` for how this file
+# is consumed, and the audit report (delivered before this file existed)
+# for the reasoning behind every weight/threshold value below.
+
+models:
+  # --- Verified AI-generated detectors ---
+  - name: Organika/sdxl-detector
+    kind: hf_pipeline
+    task_type: ai_generated
+    enabled: true
+    weight: 1.15
+    threshold: 0.5
+    note: >
+      Fine-tuned on Wikimedia-photo vs SDXL-generated pairs. Its own model
+      card explicitly warns performance drops on generators other than
+      SDXL — kept at full weight for SDXL-family content, but this is WHY
+      a second, broader AI-generated model (below) was added rather than
+      relying on this one alone.
+
+  - name: prithivMLmods/AI-vs-Deepfake-vs-Real-v2.0
+    kind: hf_pipeline_3way
+    task_type: three_way
+    enabled: true
+    weight: 1.3
+    threshold: 0.5
+    note: >
+      NEW in this pass. Natively outputs Artificial/Deepfake/Real as three
+      separate classes (SigLIP architecture) — verified via its model
+      card and a sibling version's published classification report
+      (97.5% accuracy, 3-way, ~1333-1334 samples/class). This is the
+      single most directly relevant model added: it already answers the
+      "which kind of fake" question the rest of the ensemble has to
+      approximate by fusing separate binary detectors.
+
+  - name: local/timm/Yashikaysn29/deepshield
+    kind: timm_checkpoint
+    task_type: ai_generated
+    enabled: true
+    weight: 0.55
+    threshold: 0.5
+    hf_repo: Yashikaysn29/deepshield
+    hf_filename: best_model.pth
+    arch: efficientnet_b4
+    note: >
+      Confirmed via its card: 140k Real/Fake Faces Kaggle set — StyleGAN2
+      faces vs FFHQ real faces. Correctly scoped for ai_generated; kept at
+      reduced weight because it's a small, individually-published
+      checkpoint with unverified provenance beyond that one dataset.
+
+  # --- General-purpose / unverified-scope models (contribute to both
+  #     task scores at reduced weight, per the audit report's honest
+  #     "I could not verify what these are actually trained on" finding)
+  - name: prithivMLmods/Deepfake-Detection-Exp-02-21
+    kind: hf_pipeline
+    task_type: general
+    enabled: true
+    weight: 0.7   # reduced from 1.2 (previous pass) — audit found the model card
+                  # doesn't actually specify face-swap vs AI-generation scope
+    threshold: 0.5
+    note: >
+      98.8% held-out accuracy per its own card, but the card never
+      specifies whether "deepfake" in its training data means face-swap,
+      wholly-synthetic, or a mix. Weight reduced pending clearer evidence
+      — still contributes, just not as if its scope were confirmed.
+
+  - name: prithivMLmods/deepfake-detector-model-v1
+    kind: hf_pipeline
+    task_type: general
+    enabled: true
+    weight: 0.6   # reduced from 0.9
+    threshold: 0.5
+    note: "Same unverified-scope finding as Deepfake-Detection-Exp-02-21 above."
+
+  - name: prithivMLmods/Deep-Fake-Detector-v2-Model
+    kind: hf_pipeline
+    task_type: general
+    enabled: true
+    weight: 0.5   # reduced from 0.8
+    threshold: 0.5
+    note: "Same unverified-scope finding; also the least-documented model in the original ensemble."
+
+  # --- Deprioritized: documented concept drift ---
+  - name: dima806/deepfake_vs_real_image_detection
+    kind: hf_pipeline
+    task_type: general
+    enabled: true
+    weight: 0.35   # reduced from 1.0 — see note. Not disabled outright: still adds
+                   # a genuinely independent architecture/training-data opinion,
+                   # just shouldn't be trusted as much as it was.
+    threshold: 0.65   # raised from 0.5 — requires stronger evidence from THIS
+                       # model specifically before its "fake" vote counts fully,
+                       # a direct implementation of the author's own suggested
+                       # fix ("reduce the threshold... to label as fake" —
+                       # applied here as "require more from it before trusting
+                       # its real/fake call at all", same spirit, safer direction
+                       # given we don't have labeled data to tune the exact number)
+    note: >
+      VERIFIED via the model's own Hugging Face card: "trained on a
+      dataset collected about 3 years ago... remarkable progress in
+      generating deepfake images with common AI tools, resulting in
+      significant concept drift... I urge you to retrain the model...
+      or reduce the threshold." This is very likely a direct contributor
+      to the reported false-negative bug. Not removed outright (it's
+      still a real, independently-trained model with SOME signal) but
+      materially downweighted, exactly per its own author's warning.
+
+# Task-score aggregation: within each task bucket (ai_generated /
+# deepfake), a model's contribution = its weight above, further scaled by
+# task_relevance below for "general"/"three_way" models feeding a task
+# they weren't specifically built for.
+task_relevance:
+  general_model_in_either_task: 0.6   # a "general" model's vote counts at 60% of
+                                        # its configured weight in EACH task bucket
+                                        # (not 100% in both — it's genuinely uncertain
+                                        # evidence, not confirmed-relevant evidence)
+  three_way_model_in_either_task: 1.0  # a three_way model's per-class probability IS
+                                        # direct evidence for that specific task — no discount

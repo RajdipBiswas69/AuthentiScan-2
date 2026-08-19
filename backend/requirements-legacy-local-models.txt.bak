@@ -1,0 +1,23 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12  # required by FastAPI for UploadFile / form-data parsing
+pydantic>=2.7.0
+opencv-python-headless==4.10.0.84  # pinned: 5.0.x wheels currently ship without Haar cascade data / CascadeClassifier
+numpy>=1.26.0
+pillow>=10.3.0
+librosa>=0.10.2
+soundfile>=0.12.1
+scipy>=1.13.0
+matplotlib>=3.8.0
+torch>=2.2.0
+torchvision>=0.17.0     # required by retinaface-pytorch
+transformers>=4.41.0
+mutagen>=1.47.0  # best-effort audio tag reading for metadata_utils.py forensics (degrades gracefully if unavailable)
+retinaface-pytorch>=0.0.8  # primary face detector (replaces Haar Cascade as the main path); weights
+                            # auto-download once from GitHub releases and cache under ~/.cache/torch/hub —
+                            # if this package or the download is unavailable, face_utils.py transparently
+                            # falls back to the bundled OpenCV Haar Cascades, same as before
+timm>=1.0.0                 # backbone library used by the EfficientNet-B3 fine-tuning pipeline
+                            # (backend/training/) and by the auxiliary EfficientNet-B4 ensemble member
+onnx>=1.16.0                 # optional: only needed to run inference/onnx_export.py
+onnxruntime>=1.18.0          # optional: only needed to verify/serve the exported .onnx model
